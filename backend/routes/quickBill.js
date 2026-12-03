@@ -52,6 +52,9 @@ router.get('/', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     const { items, total, advance, note, payment_method } = req.body;
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ error: 'At least one item is required' });
+    }
     const today = todayStr();
     const allowedMethods = ['Cash', 'UPI', 'UPI - Bank', 'Cash - Bank'];
     const payMethod = allowedMethods.includes(payment_method) ? payment_method : 'Cash';
@@ -121,11 +124,14 @@ router.patch('/:id', async (req, res) => {
     );
     if (!bill) return res.status(404).json({ error: 'Bill not found' });
 
-    // Sync the mirrored invoice total & payment method if it exists
+    // Sync the mirrored invoice total, discount & payment method if it exists
     if (bill.linked_invoice_id) {
       const invoiceUpdates = {};
       if (req.body.total !== undefined) invoiceUpdates.total_amount = req.body.total;
       if (req.body.payment_method !== undefined) invoiceUpdates.payment_method = req.body.payment_method;
+      if (Array.isArray(req.body.items)) {
+        invoiceUpdates.discount = req.body.items.reduce((s, i) => s + (Number(i.discount) || 0), 0);
+      }
       if (Object.keys(invoiceUpdates).length > 0) {
         await Invoice.findByIdAndUpdate(bill.linked_invoice_id, invoiceUpdates);
       }

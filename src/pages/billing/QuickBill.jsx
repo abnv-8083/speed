@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  Search, X, Check, Plus, Edit2, Trash2,
+  Search, X, Check, Plus, Minus, Edit2, Trash2,
   ShoppingBag, Receipt, TrendingUp, Hash, Clock,
   History, Loader2, FileText, Smartphone,
   Coins, CheckSquare, Square, ArrowRight, Users, ChevronDown,
+  Zap, Layers, ListPlus,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
@@ -20,13 +21,40 @@ function isToday(billedDate) {
   return billedDate === format(new Date(), 'yyyy-MM-dd');
 }
 
-// ── Edit Bill Item Modal ───────────────────────────────────────
-function EditItemModal({ item, bill, onSave, onClose }) {
-  const [qty, setQty]           = useState(item.quantity);
-  const [discount, setDiscount] = useState(item.discount || 0);
-  const [payMethod, setPayMethod] = useState((bill.payment_method || 'Cash').toUpperCase() === 'UPI' ? 'UPI' : 'Cash');
+// ── Shared line-total & badge helpers ─────────────────────────
+function computeItemLineTotal({ isService, price, costPrice = 0, qty = 1, discount = 0 }) {
+  const p = parseFloat(price) || 0;
+  const c = parseFloat(costPrice) || 0;
+  const q = parseFloat(qty) || 0;
+  const d = parseFloat(discount) || 0;
+  if (isService) {
+    return Math.max(0, (p - c - d) * q);
+  }
+  return Math.max(0, (p * q) - d);
+}
 
-  const lineTotal = Math.max(0, (qty * Number(item.price)) - (parseFloat(discount) || 0));
+function getPayBadgeClass(method) {
+  switch (method) {
+    case 'UPI': return 'qb-pay-badge--upi';
+    case 'UPI - Bank': return 'qb-pay-badge--upi-bank';
+    case 'Cash - Bank': return 'qb-pay-badge--cash-bank';
+    default: return 'qb-pay-badge--cash';
+  }
+}
+
+// ── Edit Bill Item Modal ───────────────────────────────────────
+function EditItemModal({ item, bill, isService, onSave, onClose }) {
+  const [qty, setQty] = useState(item.quantity);
+  const [discount, setDiscount] = useState(item.discount || 0);
+  const [payMethod, setPayMethod] = useState(bill.payment_method || 'Cash');
+
+  const lineTotal = computeItemLineTotal({
+    isService,
+    price: item.price,
+    costPrice: item.cost_price || 0,
+    qty,
+    discount,
+  });
 
   return (
     <AppModal
@@ -180,14 +208,16 @@ function BillRow({
   bill,
   onDelete,
   onEditItem,
+  onRemoveItem,
   onManageAdvance,
   selectionMode,
   isSelected,
   onToggleSelect,
 }) {
   const timeStr = format(new Date(bill.created_at), 'hh:mm a');
-  const isUpi = (bill.payment_method || '').toUpperCase() === 'UPI';
+  const payBadgeClass = getPayBadgeClass(bill.payment_method);
   const hasAdvance = Number(bill.advance) > 0;
+  const isMultiItem = (bill.items || []).length > 1;
 
   return (
     <div
@@ -206,64 +236,157 @@ function BillRow({
       )}
 
       <div className="qb-bill-items-flow">
-        {bill.items.map((item, idx) => (
-          <div key={idx} className="qb-single-bill-row">
-            <div className="qb-bill-badge-group">
-              <span className="qb-bill-badge">#{bill.bill_number}</span>
-              <span className={`qb-pay-badge ${isUpi ? 'qb-pay-badge--upi' : 'qb-pay-badge--cash'}`}>
-                {bill.payment_method || 'Cash'}
-              </span>
-              {hasAdvance && idx === 0 && (
-                <span className="qb-advance-badge" title={`Advance Paid: ₹${Number(bill.advance).toFixed(2)}`}>
-                  <Coins size={11} /> Adv: ₹{Number(bill.advance).toFixed(2)}
+        {isMultiItem ? (
+          <div className="qb-multi-bill-card">
+            <div className="qb-multi-bill-header">
+              <div className="qb-bill-badge-group">
+                <span className="qb-bill-badge">#{bill.bill_number}</span>
+                <span className={`qb-pay-badge ${payBadgeClass}`}>
+                  {bill.payment_method || 'Cash'}
                 </span>
-              )}
-            </div>
-
-            <div className="qb-bill-item-info">
-              <span className="qb-bill-item-name">{item.product_name}</span>
-              {item.discount > 0 && (
-                <span className="qb-bill-item-disc-text" title={`Discount: ₹${item.discount}`}>
-                  Discount: ₹{Number(item.discount).toFixed(2)}
+                <span className="qb-bill-items-count">
+                  {bill.items.length} items
                 </span>
-              )}
-            </div>
-
-            <span className="qb-bill-item-qty">×{item.quantity}</span>
-            <span className="qb-bill-item-price">₹{Number(item.price).toFixed(2)}</span>
-            <span className="qb-bill-item-total">₹{Number(item.line_total).toFixed(2)}</span>
-
-            <span className="qb-bill-time-text">
-              <Clock size={11} /> {timeStr}
-            </span>
-
-            {!selectionMode && (
-              <div className="qb-bill-actions" onClick={e => e.stopPropagation()}>
-                <button
-                  className={`qb-bill-action-btn qb-btn-advance ${hasAdvance ? 'qb-btn-advance--active' : ''}`}
-                  onClick={() => onManageAdvance(bill)}
-                  title="Manage Advance Payment"
-                >
-                  <Coins size={13} />
-                </button>
-                <button
-                  className="qb-bill-action-btn qb-btn-edit"
-                  onClick={() => onEditItem(bill, idx)}
-                  title="Edit quantity and discount"
-                >
-                  <Edit2 size={13} />
-                </button>
-                <button
-                  className="qb-bill-action-btn qb-btn-delete"
-                  onClick={() => onDelete(bill.id)}
-                  title="Delete bill"
-                >
-                  <Trash2 size={13} />
-                </button>
+                {hasAdvance && (
+                  <span className="qb-advance-badge" title={`Advance Paid: ₹${Number(bill.advance).toFixed(2)}`}>
+                    <Coins size={11} /> Adv: ₹{Number(bill.advance).toFixed(2)}
+                  </span>
+                )}
+                {bill.note && (
+                  <span className="qb-bill-note-chip" title={bill.note}>
+                    {bill.note}
+                  </span>
+                )}
               </div>
-            )}
+
+              <div className="qb-multi-bill-header-right">
+                <span className="qb-bill-time-text">
+                  <Clock size={11} /> {timeStr}
+                </span>
+                <span className="qb-multi-bill-total">₹{Number(bill.total).toFixed(2)}</span>
+                {!selectionMode && (
+                  <div className="qb-bill-actions" onClick={e => e.stopPropagation()}>
+                    <button
+                      className={`qb-bill-action-btn qb-btn-advance ${hasAdvance ? 'qb-btn-advance--active' : ''}`}
+                      onClick={() => onManageAdvance(bill)}
+                      title="Manage Advance Payment"
+                    >
+                      <Coins size={13} />
+                    </button>
+                    <button
+                      className="qb-bill-action-btn qb-btn-delete"
+                      onClick={() => onDelete(bill.id)}
+                      title="Delete bill"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="qb-multi-bill-items">
+              {bill.items.map((item, idx) => (
+                <div key={item._id || idx} className="qb-multi-bill-item-row">
+                  <span className="qb-multi-item-idx">{idx + 1}.</span>
+                  <div className="qb-bill-item-info">
+                    <span className="qb-bill-item-name">{item.product_name}</span>
+                    {item.discount > 0 && (
+                      <span className="qb-bill-item-disc-text" title={`Discount: ₹${item.discount}`}>
+                        Discount: ₹{Number(item.discount).toFixed(2)}
+                      </span>
+                    )}
+                  </div>
+                  <span className="qb-bill-item-qty">×{item.quantity}</span>
+                  <span className="qb-bill-item-price">₹{Number(item.price).toFixed(2)}</span>
+                  <span className="qb-bill-item-total">₹{Number(item.line_total).toFixed(2)}</span>
+                  {!selectionMode && (
+                    <div className="qb-bill-actions" onClick={e => e.stopPropagation()}>
+                      <button
+                        className="qb-bill-action-btn qb-btn-edit"
+                        onClick={() => onEditItem(bill, idx)}
+                        title="Edit quantity and discount"
+                      >
+                        <Edit2 size={13} />
+                      </button>
+                      <button
+                        className="qb-bill-action-btn qb-btn-delete"
+                        onClick={() => onRemoveItem(bill, idx)}
+                        title="Remove item from bill"
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
-        ))}
+        ) : (
+          bill.items.map((item, idx) => (
+            <div key={item._id || idx} className="qb-single-bill-row">
+              <div className="qb-bill-badge-group">
+                <span className="qb-bill-badge">#{bill.bill_number}</span>
+                <span className={`qb-pay-badge ${payBadgeClass}`}>
+                  {bill.payment_method || 'Cash'}
+                </span>
+                {hasAdvance && idx === 0 && (
+                  <span className="qb-advance-badge" title={`Advance Paid: ₹${Number(bill.advance).toFixed(2)}`}>
+                    <Coins size={11} /> Adv: ₹{Number(bill.advance).toFixed(2)}
+                  </span>
+                )}
+                {bill.note && idx === 0 && (
+                  <span className="qb-bill-note-chip" title={bill.note}>
+                    {bill.note}
+                  </span>
+                )}
+              </div>
+
+              <div className="qb-bill-item-info">
+                <span className="qb-bill-item-name">{item.product_name}</span>
+                {item.discount > 0 && (
+                  <span className="qb-bill-item-disc-text" title={`Discount: ₹${item.discount}`}>
+                    Discount: ₹{Number(item.discount).toFixed(2)}
+                  </span>
+                )}
+              </div>
+
+              <span className="qb-bill-item-qty">×{item.quantity}</span>
+              <span className="qb-bill-item-price">₹{Number(item.price).toFixed(2)}</span>
+              <span className="qb-bill-item-total">₹{Number(item.line_total).toFixed(2)}</span>
+
+              <span className="qb-bill-time-text">
+                <Clock size={11} /> {timeStr}
+              </span>
+
+              {!selectionMode && (
+                <div className="qb-bill-actions" onClick={e => e.stopPropagation()}>
+                  <button
+                    className={`qb-bill-action-btn qb-btn-advance ${hasAdvance ? 'qb-btn-advance--active' : ''}`}
+                    onClick={() => onManageAdvance(bill)}
+                    title="Manage Advance Payment"
+                  >
+                    <Coins size={13} />
+                  </button>
+                  <button
+                    className="qb-bill-action-btn qb-btn-edit"
+                    onClick={() => onEditItem(bill, idx)}
+                    title="Edit quantity and discount"
+                  >
+                    <Edit2 size={13} />
+                  </button>
+                  <button
+                    className="qb-bill-action-btn qb-btn-delete"
+                    onClick={() => onDelete(bill.id)}
+                    title="Delete bill"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
@@ -271,71 +394,77 @@ function BillRow({
 
 // ── Main Component ─────────────────────────────────────────────
 export default function QuickBill() {
-  const toast    = useToast();
+  const toast = useToast();
   const navigate = useNavigate();
 
   // Products from DB
-  const [products, setProducts]               = useState([]);
+  const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
 
   // Today's bills
-  const [bills, setBills]                     = useState([]);
-  const [loadingBills, setLoadingBills]       = useState(true);
-  const [summary, setSummary]                 = useState({ totalAmount: 0, billCount: 0, itemCount: 0, upiAmount: 0, upiCount: 0 });
+  const [bills, setBills] = useState([]);
+  const [loadingBills, setLoadingBills] = useState(true);
+  const [summary, setSummary] = useState({ totalAmount: 0, billCount: 0, itemCount: 0, upiAmount: 0, upiCount: 0 });
 
   // ── Multi-Bill Selection & Invoice State ───────────────────────
-  const [selectionMode, setSelectionMode]             = useState(false);
-  const [selectedBillIds, setSelectedBillIds]         = useState(new Set());
-  const [showAddressModal, setShowAddressModal]       = useState(false);
-  const [customerNameInput, setCustomerNameInput]     = useState('');
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedBillIds, setSelectedBillIds] = useState(new Set());
+  const [showAddressModal, setShowAddressModal] = useState(false);
+  const [customerNameInput, setCustomerNameInput] = useState('');
   const [customerAddressInput, setCustomerAddressInput] = useState('');
-  const [previewInvoice, setPreviewInvoice]           = useState(null);
+  const [previewInvoice, setPreviewInvoice] = useState(null);
 
   // ── Customer list for dropdown ─────────────────────────────────
-  const [customers, setCustomers]                     = useState([]);
-  const [selectedCustomerId, setSelectedCustomerId]   = useState(null);
-  const [customerSearch, setCustomerSearch]           = useState('');
-  const [showCustDropdown, setShowCustDropdown]       = useState(false);
+  const [customers, setCustomers] = useState([]);
+  const [selectedCustomerId, setSelectedCustomerId] = useState(null);
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [showCustDropdown, setShowCustDropdown] = useState(false);
   const custSearchRef = useRef(null);
   const custDropdownRef = useRef(null);
 
   // ── Manage Advance Modal State ─────────────────────────────────
-  const [advanceTargetBill, setAdvanceTargetBill]     = useState(null);
+  const [advanceTargetBill, setAdvanceTargetBill] = useState(null);
 
   // ── Inline Entry Row State ─────────────────────────────────────
+  const [entryMode, setEntryMode] = useState('single'); // 'single' | 'multi'
+  const [draftItems, setDraftItems] = useState([]);
+  const [draftNote, setDraftNote] = useState('');
+  const [draftAdvance, setDraftAdvance] = useState('');
   const [selectedProduct, setSelectedProduct] = useState(null);
-  const [searchQuery, setSearchQuery]         = useState('');
-  const [sellingPrice, setSellingPrice]       = useState('');
-  const [costPrice, setCostPrice]             = useState('');
-  const [quantity, setQuantity]               = useState(1);
-  const [discount, setDiscount]               = useState('');
-  const [totalAmount, setTotalAmount]         = useState('');
-  const [payMethod, setPayMethod]              = useState('Cash'); // 'Cash' | 'UPI' | 'UPI - Bank' | 'Cash - Bank'
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sellingPrice, setSellingPrice] = useState('');
+  const [costPrice, setCostPrice] = useState('');
+  const [quantity, setQuantity] = useState(1);
+  const [discount, setDiscount] = useState('');
+  const [totalAmount, setTotalAmount] = useState('');
+  const [payMethod, setPayMethod] = useState('Cash'); // 'Cash' | 'UPI' | 'UPI - Bank' | 'Cash - Bank'
 
   // Dropdown search state
-  const [showDropdown, setShowDropdown]       = useState(false);
+  const [showDropdown, setShowDropdown] = useState(false);
   const [dropdownResults, setDropdownResults] = useState([]);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
   // Refs for focusing & clicking outside
-  const searchRef        = useRef(null);
-  const dropdownRef      = useRef(null);
-  const searchInputRef   = useRef(null);
-  const priceInputRef    = useRef(null);
-  const qtyInputRef      = useRef(null);
+  const searchRef = useRef(null);
+  const dropdownRef = useRef(null);
+  const searchInputRef = useRef(null);
+  const priceInputRef = useRef(null);
+  const qtyInputRef = useRef(null);
   const discountInputRef = useRef(null);
-  const totalInputRef    = useRef(null);
+  const totalInputRef = useRef(null);
+  const addItemBtnRef = useRef(null);
 
   // Saving
-  const [saving, setSaving]           = useState(false);
+  const [saving, setSaving] = useState(false);
 
   // Edit item modal
-  const [editTarget, setEditTarget]   = useState(null); // { bill, itemIdx }
+  const [editTarget, setEditTarget] = useState(null); // { bill, itemIdx }
 
   // Delete confirm
-  const [deleteId, setDeleteId]       = useState(null);
+  const [deleteId, setDeleteId] = useState(null);
 
   const { on } = useWs();
+  const seenBillIdsRef = useRef(new Set());
 
   const loadProducts = useCallback(async () => {
     setLoadingProducts(true);
@@ -353,7 +482,9 @@ export default function QuickBill() {
         api.getQuickBills(),
         api.getQuickBillSummary(),
       ]);
-      setBills(billsData || []);
+      const list = billsData || [];
+      seenBillIdsRef.current = new Set(list.map(b => b.id));
+      setBills(list);
       setSummary(summaryData || { totalAmount: 0, billCount: 0, itemCount: 0, upiAmount: 0, upiCount: 0 });
     } catch (err) { toast.error("Failed to load today's bills"); }
     setLoadingBills(false);
@@ -379,6 +510,8 @@ export default function QuickBill() {
       switch (event) {
         case 'created':
           // Skip if we already added this bill optimistically
+          if (seenBillIdsRef.current.has(data.id)) break;
+          seenBillIdsRef.current.add(data.id);
           setBills(prev => {
             if (prev.some(b => b.id === data.id)) return prev;
             return [data, ...prev];
@@ -388,6 +521,8 @@ export default function QuickBill() {
             totalAmount: (prev.totalAmount || 0) + Number(data.total || 0),
             billCount: (prev.billCount || 0) + 1,
             itemCount: (prev.itemCount || 0) + (data.items || []).reduce((s, i) => s + i.quantity, 0),
+            upiAmount: (prev.upiAmount || 0) + ((data.payment_method || '').toUpperCase() === 'UPI' ? Number(data.total || 0) : 0),
+            upiCount: (prev.upiCount || 0) + ((data.payment_method || '').toUpperCase() === 'UPI' ? 1 : 0),
           }));
           break;
         case 'updated':
@@ -433,7 +568,7 @@ export default function QuickBill() {
   useEffect(() => {
     const handler = (e) => {
       if (custDropdownRef.current && !custDropdownRef.current.contains(e.target) &&
-          custSearchRef.current && !custSearchRef.current.contains(e.target)) {
+        custSearchRef.current && !custSearchRef.current.contains(e.target)) {
         setShowCustDropdown(false);
       }
     };
@@ -505,11 +640,13 @@ export default function QuickBill() {
     const subtotal = combinedItems.reduce((s, i) => s + Number(i.line_total || 0), 0) + totalDiscount;
     const totalAmount = combinedItems.reduce((s, i) => s + Number(i.line_total || 0), 0);
     const totalAdvance = selectedBills.reduce((s, b) => s + Number(b.advance || 0), 0);
+    const uniqueMethods = [...new Set(selectedBills.map(b => b.payment_method || 'Cash'))];
 
     const invoiceObj = {
       id: selectedBills.map(b => b.bill_number).join(', '),
       customer_name: customerNameInput.trim() || 'Walk-in Customer',
       customer_address: customerAddressInput.trim(),
+      payment_method: uniqueMethods.length === 1 ? uniqueMethods[0] : uniqueMethods.join(' / '),
       items: combinedItems,
       subtotal: subtotal,
       discount: totalDiscount,
@@ -567,7 +704,7 @@ export default function QuickBill() {
   useEffect(() => {
     const handler = (e) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target) &&
-          searchRef.current && !searchRef.current.contains(e.target)) {
+        searchRef.current && !searchRef.current.contains(e.target)) {
         setShowDropdown(false);
       }
     };
@@ -583,18 +720,20 @@ export default function QuickBill() {
     setSearchQuery(product.name);
     setShowDropdown(false);
     const p = Number(product.price) || 0;
+    const cp = Number(product.cost_price) || 0;
     setSellingPrice(p);
-    setCostPrice(Number(product.cost_price) || 0);
+    setCostPrice(cp);
     setQuantity(1);
     setDiscount('');
     // For services: total = (serviceTotal - servicePrice) × qty
     // For products: total = price × qty
-    if (product.type === 'service') {
-      const cp = Number(product.cost_price) || 0;
-      setTotalAmount(Math.max(0, p - cp).toFixed(2));
-    } else {
-      setTotalAmount(p);
-    }
+    setTotalAmount(computeItemLineTotal({
+      isService: product.type === 'service',
+      price: p,
+      costPrice: cp,
+      qty: 1,
+      discount: 0,
+    }).toFixed(2));
     setTimeout(() => {
       qtyInputRef.current?.focus();
       qtyInputRef.current?.select();
@@ -602,78 +741,37 @@ export default function QuickBill() {
   };
 
   // ── Auto Calculations ─────────────────────────────────────────
-  // Bank service: total = (serviceTotal − servicePrice − discount) × qty
-  // Others: total = price × qty − discount
-  const recalcTotal = () => {
-    const p = parseFloat(sellingPrice) || 0;
-    const c = parseFloat(costPrice) || 0;
-    const q = parseFloat(quantity) || 0;
-    const d = parseFloat(discount) || 0;
-    if (selectedProduct?.type === 'service') {
-      return Math.max(0, (p - c - d) * q);
-    }
-    return Math.max(0, (p * q) - d);
+  // Service: total = (serviceTotal − servicePrice − discount) × qty
+  // Product: total = price × qty − discount
+  const updateEntryTotal = (next = {}) => {
+    const total = computeItemLineTotal({
+      isService: selectedProduct?.type === 'service',
+      price: next.price !== undefined ? next.price : sellingPrice,
+      costPrice: next.costPrice !== undefined ? next.costPrice : costPrice,
+      qty: next.qty !== undefined ? next.qty : quantity,
+      discount: next.discount !== undefined ? next.discount : discount,
+    });
+    setTotalAmount(total.toFixed(2));
   };
 
   const handlePriceChange = (val) => {
     setSellingPrice(val);
-    // Use nextTick to ensure state is fresh
-    setTimeout(() => {
-      const sv = parseFloat(val) || 0;
-      const cv = parseFloat(costPrice) || 0;
-      const qv = parseFloat(quantity) || 0;
-      const dv = parseFloat(discount) || 0;
-      const isSvc = selectedProduct?.type === 'service';
-      const total = isSvc
-        ? Math.max(0, (sv - cv - dv) * qv)
-        : Math.max(0, (sv * qv) - dv);
-      setTotalAmount(total.toFixed(2));
-    }, 0);
+    updateEntryTotal({ price: val });
   };
 
   const handleCostChange = (val) => {
     setCostPrice(val);
-    setTimeout(() => {
-      const sv = parseFloat(sellingPrice) || 0;
-      const cv = parseFloat(val) || 0;
-      const qv = parseFloat(quantity) || 0;
-      const dv = parseFloat(discount) || 0;
-      const isSvc = selectedProduct?.type === 'service';
-      const total = isSvc
-        ? Math.max(0, (sv - cv - dv) * qv)
-        : Math.max(0, (sv * qv) - dv);
-      setTotalAmount(total.toFixed(2));
-    }, 0);
+    updateEntryTotal({ costPrice: val });
   };
 
   const handleQtyChange = (val) => {
     setQuantity(val);
-    setTimeout(() => {
-      const sv = parseFloat(sellingPrice) || 0;
-      const cv = parseFloat(costPrice) || 0;
-      const qv = parseFloat(val) || 0;
-      const dv = parseFloat(discount) || 0;
-      const isSvc = selectedProduct?.type === 'service';
-      const total = isSvc
-        ? Math.max(0, (sv - cv - dv) * qv)
-        : Math.max(0, (sv * qv) - dv);
-      setTotalAmount(total.toFixed(2));
-    }, 0);
+    updateEntryTotal({ qty: val });
   };
 
   const handleDiscountChange = (val) => {
     setDiscount(val);
-    setTimeout(() => {
-      const sv = parseFloat(sellingPrice) || 0;
-      const cv = parseFloat(costPrice) || 0;
-      const qv = parseFloat(quantity) || 0;
-      const dv = parseFloat(val) || 0;
-      const isSvc = selectedProduct?.type === 'service';
-      const total = isSvc
-        ? Math.max(0, (sv - cv - dv) * qv)
-        : Math.max(0, (sv * qv) - dv);
-      setTotalAmount(total.toFixed(2));
-    }, 0);
+    updateEntryTotal({ discount: val });
   };
 
   const handleTotalChange = (val) => {
@@ -699,6 +797,7 @@ export default function QuickBill() {
 
     // Enter in Search field -> select highlighted product if dropdown open, else submit if product selected
     if (e.key === 'Enter') {
+      if ((e.ctrlKey || e.metaKey) && entryMode === 'multi' && draftItems.length > 0) return;
       e.preventDefault();
       if (showDropdown && dropdownResults.length > 0) {
         const target = dropdownResults[highlightedIndex] ?? dropdownResults[0];
@@ -712,42 +811,7 @@ export default function QuickBill() {
     }
   };
 
-  // ── Submit Inline Row ─────────────────────────────────────────
-  const handleInlineSubmit = (e) => {
-    if (e) e.preventDefault();
-
-    if (!selectedProduct) {
-      toast.error('Please select a product first');
-      searchInputRef.current?.focus();
-      return;
-    }
-
-    const qtyNum = parseInt(quantity, 10);
-    if (isNaN(qtyNum) || qtyNum < 1) {
-      toast.error('Quantity is mandatory and must be at least 1');
-      qtyInputRef.current?.focus();
-      return;
-    }
-
-    const priceNum = parseFloat(sellingPrice) || 0;
-    const costNum  = parseFloat(costPrice) || 0;
-    const discNum  = parseFloat(discount) || 0;
-    const totalNum = parseFloat(totalAmount) || calcTotal(priceNum, costNum, qtyNum, discNum);
-
-    const newItem = {
-      product_id:   selectedProduct.id,
-      product_name: selectedProduct.name,
-      price:        priceNum,
-      cost_price:   selectedProduct.type === 'service' ? costNum : (selectedProduct.cost_price || 0),
-      quantity:     qtyNum,
-      line_total:   totalNum,
-      discount:     discNum,
-      note:         discNum > 0 ? `Discount ₹${discNum.toFixed(2)}` : '',
-    };
-
-    createBill([newItem]);
-
-    // Reset inline entry row
+  const resetEntryFields = () => {
     setSelectedProduct(null);
     setSearchQuery('');
     setSellingPrice('');
@@ -761,33 +825,176 @@ export default function QuickBill() {
     }, 50);
   };
 
-  // ── Create bill in DB ─────────────────────────────────────────
-  // Track the bill we just created to avoid duplicate from WebSocket
-  const pendingBillRef = useRef(null);
+  const buildEntryItem = () => {
+    if (!selectedProduct) {
+      toast.error('Please select a product first');
+      searchInputRef.current?.focus();
+      return null;
+    }
 
-  const createBill = async (items) => {
-    if (!items || items.length === 0) return;
+    const qtyNum = parseInt(quantity, 10);
+    if (isNaN(qtyNum) || qtyNum < 1) {
+      toast.error('Quantity is mandatory and must be at least 1');
+      qtyInputRef.current?.focus();
+      return null;
+    }
+
+    const priceNum = parseFloat(sellingPrice) || 0;
+    const costNum = parseFloat(costPrice) || 0;
+    const discNum = parseFloat(discount) || 0;
+    const parsedTotal = parseFloat(totalAmount);
+    const totalNum = !isNaN(parsedTotal)
+      ? Math.max(0, parsedTotal)
+      : computeItemLineTotal({
+        isService: selectedProduct.type === 'service',
+        price: priceNum,
+        costPrice: costNum,
+        qty: qtyNum,
+        discount: discNum,
+      });
+
+    return {
+      _tempId: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      product_id: selectedProduct.id,
+      product_name: selectedProduct.name,
+      type: selectedProduct.type || 'product',
+      price: priceNum,
+      cost_price: selectedProduct.type === 'service' ? costNum : (selectedProduct.cost_price || 0),
+      quantity: qtyNum,
+      line_total: totalNum,
+      discount: discNum,
+      note: discNum > 0 ? `Discount ₹${discNum.toFixed(2)}` : '',
+    };
+  };
+
+  // ── Submit Inline Row ─────────────────────────────────────────
+  const handleInlineSubmit = async (e) => {
+    if (e) e.preventDefault();
+    const newItem = buildEntryItem();
+    if (!newItem) return;
+
+    if (entryMode === 'multi') {
+      setDraftItems(prev => [...prev, newItem]);
+      resetEntryFields();
+      return;
+    }
+
+    const created = await createBill([newItem]);
+    if (created) {
+      resetEntryFields();
+    }
+  };
+
+  // Stage current entry into Multi-Item mode directly from Single mode
+  const handleStageToMulti = () => {
+    const newItem = buildEntryItem();
+    if (!newItem) return;
+    setDraftItems(prev => [...prev, newItem]);
+    setEntryMode('multi');
+    resetEntryFields();
+  };
+
+  // ── Multi-Item Draft Handlers ─────────────────────────────────
+  const updateDraftItemQty = (tempId, rawQty) => {
+    const qtyNum = Math.max(1, parseInt(rawQty, 10) || 1);
+    setDraftItems(prev => prev.map(item => {
+      if (item._tempId !== tempId) return item;
+      const lineTotal = computeItemLineTotal({
+        isService: item.type === 'service',
+        price: item.price,
+        costPrice: item.cost_price,
+        qty: qtyNum,
+        discount: item.discount,
+      });
+      return { ...item, quantity: qtyNum, line_total: lineTotal };
+    }));
+  };
+
+  const removeDraftItem = (tempId) => {
+    setDraftItems(prev => prev.filter(item => item._tempId !== tempId));
+  };
+
+  const clearDraftBill = () => {
+    setDraftItems([]);
+    setDraftNote('');
+    setDraftAdvance('');
+  };
+
+  const handleCreateMultiBill = async () => {
+    if (draftItems.length === 0) {
+      toast.error('Add at least one item to create a bill');
+      searchInputRef.current?.focus();
+      return;
+    }
+    if (selectedProduct) {
+      toast.warning(`Click "+ Add Item" to include "${selectedProduct.name}" or clear the search input first`);
+      addItemBtnRef.current?.focus();
+      return;
+    }
+    const advNum = Math.max(0, parseFloat(draftAdvance) || 0);
+    const draftSum = draftItems.reduce((s, i) => s + Number(i.line_total || 0), 0);
+    if (advNum > draftSum) {
+      toast.warning('Advance amount cannot exceed the bill total');
+      return;
+    }
+
+    const created = await createBill(draftItems, {
+      advance: advNum,
+      note: draftNote.trim(),
+      paymentMethod: payMethod,
+    });
+    if (created) {
+      clearDraftBill();
+      setTimeout(() => searchInputRef.current?.focus(), 50);
+    }
+  };
+
+  const handleEntryBarKeyDown = (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && entryMode === 'multi' && draftItems.length > 0) {
+      e.preventDefault();
+      handleCreateMultiBill();
+    }
+  };
+
+  // ── Create bill in DB ─────────────────────────────────────────
+  const createBill = async (items, { advance = 0, note = '', paymentMethod = payMethod } = {}) => {
+    if (!items || items.length === 0) return null;
     setSaving(true);
     try {
-      const total = items.reduce((s, i) => s + i.line_total, 0);
-      const newBill = await api.createQuickBill({ items, total, payment_method: payMethod });
-      // Mark this bill as self-created so WebSocket handler skips the duplicate
-      pendingBillRef.current = newBill.id;
-      // Optimistic update — WebSocket 'created' will dedup
-      setBills(prev => {
-        if (prev.some(b => b.id === newBill.id)) return prev;
-        return [newBill, ...prev];
+      const cleanItems = items.map(item => {
+        const rest = { ...item };
+        delete rest._tempId;
+        return rest;
       });
-      setSummary(prev => ({
-        totalAmount: prev.totalAmount + total,
-        billCount:   prev.billCount + 1,
-        itemCount:   prev.itemCount + items.reduce((s, i) => s + i.quantity, 0),
-        upiAmount:   (prev.upiAmount || 0) + (payMethod === 'UPI' ? total : 0),
-        upiCount:    (prev.upiCount || 0) + (payMethod === 'UPI' ? 1 : 0),
-      }));
-      toast.success(`Bill #${newBill.bill_number} (${payMethod}) created — ₹${total.toFixed(2)}`);
+      const total = cleanItems.reduce((s, i) => s + i.line_total, 0);
+      const newBill = await api.createQuickBill({
+        items: cleanItems,
+        total,
+        advance: Number(advance) || 0,
+        note: note || '',
+        payment_method: paymentMethod,
+      });
+      if (!seenBillIdsRef.current.has(newBill.id)) {
+        seenBillIdsRef.current.add(newBill.id);
+        setBills(prev => {
+          if (prev.some(b => b.id === newBill.id)) return prev;
+          return [newBill, ...prev];
+        });
+        setSummary(prev => ({
+          ...prev,
+          totalAmount: (prev.totalAmount || 0) + total,
+          billCount: (prev.billCount || 0) + 1,
+          itemCount: (prev.itemCount || 0) + cleanItems.reduce((s, i) => s + i.quantity, 0),
+          upiAmount: (prev.upiAmount || 0) + (paymentMethod === 'UPI' ? total : 0),
+          upiCount: (prev.upiCount || 0) + (paymentMethod === 'UPI' ? 1 : 0),
+        }));
+      }
+      const itemLabel = cleanItems.length > 1 ? ` (${cleanItems.length} items)` : '';
+      toast.success(`Bill #${newBill.bill_number}${itemLabel} (${paymentMethod}) created — ₹${total.toFixed(2)}`);
+      return newBill;
     } catch (err) {
       toast.error('Failed to create bill: ' + err.message);
+      return null;
     } finally {
       setSaving(false);
     }
@@ -804,10 +1011,10 @@ export default function QuickBill() {
         const wasUpi = (deleted.payment_method || '').toUpperCase() === 'UPI';
         setSummary(prev => ({
           totalAmount: prev.totalAmount - deleted.total,
-          billCount:   prev.billCount - 1,
-          itemCount:   prev.itemCount - deleted.items.reduce((s, i) => s + i.quantity, 0),
-          upiAmount:   Math.max(0, (prev.upiAmount || 0) - (wasUpi ? deleted.total : 0)),
-          upiCount:    Math.max(0, (prev.upiCount || 0) - (wasUpi ? 1 : 0)),
+          billCount: prev.billCount - 1,
+          itemCount: prev.itemCount - deleted.items.reduce((s, i) => s + i.quantity, 0),
+          upiAmount: Math.max(0, (prev.upiAmount || 0) - (wasUpi ? deleted.total : 0)),
+          upiCount: Math.max(0, (prev.upiCount || 0) - (wasUpi ? 1 : 0)),
         }));
       }
       toast.success('Bill deleted');
@@ -816,14 +1023,29 @@ export default function QuickBill() {
   };
 
   // ── Edit item quantity / discount ──────────────────────────────
-  const openEditItem = (bill, itemIdx) => setEditTarget({ bill, itemIdx });
+  const isItemService = (item) => {
+    if (item.type === 'service') return true;
+    if (item.type === 'product') return false;
+    const prod = products.find(p => p.id === item.product_id);
+    return prod?.type === 'service';
+  };
+
+  const openEditItem = (bill, itemIdx) => {
+    const item = bill.items[itemIdx];
+    setEditTarget({ bill, itemIdx, isService: isItemService(item) });
+  };
 
   const handleEditItemSave = async (newQty, newDiscount = 0, newPayMethod) => {
-    const { bill, itemIdx } = editTarget;
+    const { bill, itemIdx, isService: itemIsService } = editTarget;
     const updatedItems = bill.items.map((item, i) => {
       if (i !== itemIdx) return item;
-      const gross = newQty * item.price;
-      const net = Math.max(0, gross - newDiscount);
+      const net = computeItemLineTotal({
+        isService: itemIsService,
+        price: item.price,
+        costPrice: item.cost_price || 0,
+        qty: newQty,
+        discount: newDiscount,
+      });
       return {
         ...item,
         quantity: newQty,
@@ -846,6 +1068,27 @@ export default function QuickBill() {
     setEditTarget(null);
   };
 
+  // ── Remove single item from a multi-item bill ─────────────────
+  const handleRemoveBillItem = async (bill, itemIdx) => {
+    if ((bill.items || []).length <= 1) return;
+    const updatedItems = bill.items.filter((_, i) => i !== itemIdx);
+    const newTotal = updatedItems.reduce((s, i) => s + Number(i.line_total || 0), 0);
+    try {
+      const updated = await api.updateQuickBill(bill.id, { items: updatedItems, total: newTotal });
+      setBills(prev => prev.map(b => b.id === bill.id ? updated : b));
+      const [summaryData] = await Promise.all([api.getQuickBillSummary()]);
+      setSummary(summaryData || summary);
+      toast.success('Item removed from bill');
+    } catch (err) {
+      toast.error('Failed to remove item: ' + err.message);
+    }
+  };
+
+  // ── Draft bill totals ─────────────────────────────────────────
+  const draftTotal = draftItems.reduce((s, i) => s + Number(i.line_total || 0), 0);
+  const draftQtyCount = draftItems.reduce((s, i) => s + Number(i.quantity || 0), 0);
+  const draftDiscountTotal = draftItems.reduce((s, i) => s + Number(i.discount || 0), 0);
+
   // ── Today string ──────────────────────────────────────────────
   const todayLabel = format(new Date(), 'EEEE, dd MMM yyyy');
 
@@ -867,7 +1110,51 @@ export default function QuickBill() {
       <div className="qb-left">
 
         {/* ── Inline Quick Entry Bar ── */}
-        <div className="qb-inline-entry-bar glass-panel" ref={searchRef}>
+        <div
+          className={`qb-inline-entry-bar glass-panel ${entryMode === 'multi' ? 'qb-inline-entry-bar--multi' : ''}`}
+          ref={searchRef}
+          onKeyDown={handleEntryBarKeyDown}
+        >
+          {/* Mode Switcher Bar */}
+          <div className="qb-entry-mode-bar">
+            <div className="qb-mode-toggle" role="tablist" aria-label="Billing entry mode">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={entryMode === 'single'}
+                className={`qb-mode-btn ${entryMode === 'single' ? 'qb-mode-btn--active' : ''}`}
+                onClick={() => {
+                  setEntryMode('single');
+                  setTimeout(() => searchInputRef.current?.focus(), 40);
+                }}
+              >
+                <Zap size={13} />
+                <span>Single Item</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={entryMode === 'multi'}
+                className={`qb-mode-btn ${entryMode === 'multi' ? 'qb-mode-btn--active' : ''}`}
+                onClick={() => {
+                  setEntryMode('multi');
+                  setTimeout(() => searchInputRef.current?.focus(), 40);
+                }}
+              >
+                <Layers size={13} />
+                <span>Multiple Items</span>
+                {draftItems.length > 0 && (
+                  <span className="qb-mode-badge">{draftItems.length}</span>
+                )}
+              </button>
+            </div>
+            <span className="qb-entry-hint">
+              {entryMode === 'single'
+                ? 'Enter creates bill immediately'
+                : 'Enter adds item · Ctrl+Enter creates bill'}
+            </span>
+          </div>
+
           <div className="qb-inline-fields">
 
             {/* 1. Product Search */}
@@ -900,6 +1187,7 @@ export default function QuickBill() {
                       setSearchQuery('');
                       setSelectedProduct(null);
                       setSellingPrice('');
+                      setCostPrice('');
                       setQuantity(1);
                       setDiscount('');
                       setTotalAmount('');
@@ -915,8 +1203,8 @@ export default function QuickBill() {
               {showDropdown && (
                 <div className="qb-dropdown" ref={dropdownRef}>
                   {dropdownResults.map((product, idx) => {
-                    const isService = product.type === 'service';
-                    const oos = !isService && product.stock <= 0;
+                    const dropIsService = product.type === 'service';
+                    const oos = !dropIsService && product.stock <= 0;
                     return (
                       <div
                         key={product.id}
@@ -927,7 +1215,7 @@ export default function QuickBill() {
                         <div className="qb-drop-info">
                           <span className="qb-drop-name">{product.name}</span>
                           <span className="qb-drop-sub">
-                            {isService ? '⚡ Service' : oos ? 'Out of stock' : `${product.stock} in stock`}
+                            {dropIsService ? '⚡ Service' : oos ? 'Out of stock' : `${product.stock} in stock`}
                           </span>
                         </div>
                         <span className="qb-drop-price">₹{Number(product.price).toFixed(2)}</span>
@@ -948,35 +1236,32 @@ export default function QuickBill() {
                 className="input-field qb-inline-input qb-qty-num-input"
                 value={quantity}
                 onChange={e => handleQtyChange(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && handleInlineSubmit(e)}
+                onKeyDown={e => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && handleInlineSubmit(e)}
               />
             </div>
 
-            {/* 3. Payment Method */}
-            <div className="qb-inline-field qb-field-method">
-              <label className="qb-inline-label">Method</label>
-              <select
-                className="input-field qb-inline-input qb-method-select"
-                value={payMethod}
-                onChange={e => {
-                  const newMethod = e.target.value;
-                  setPayMethod(newMethod);
-                  // Recalculate total if switching to/from bank method with a service selected
-                  if (selectedProduct?.type === 'service') {
-                    const p = parseFloat(sellingPrice) || 0;
-                    const c = parseFloat(costPrice) || 0;
-                    const q = parseFloat(quantity) || 0;
-                    const d = parseFloat(discount) || 0;
-                    setTotalAmount(calcTotal(p, c, q, d).toFixed(2));
-                  }
-                }}
-              >
-                <option value="Cash">💵 Cash</option>
-                <option value="UPI">📱 UPI</option>
-                <option value="UPI - Bank">📱 UPI - Bank</option>
-                <option value="Cash - Bank">💵 Cash - Bank</option>
-              </select>
-            </div>
+            {/* 3. Payment Method (shown inline in Single mode; in Multi mode lives in the bill footer) */}
+            {entryMode === 'single' && (
+              <div className="qb-inline-field qb-field-method">
+                <label className="qb-inline-label">Method</label>
+                <select
+                  className="input-field qb-inline-input qb-method-select"
+                  value={payMethod}
+                  onChange={e => {
+                    const newMethod = e.target.value;
+                    setPayMethod(newMethod);
+                    if (selectedProduct?.type === 'service') {
+                      updateEntryTotal();
+                    }
+                  }}
+                >
+                  <option value="Cash">💵 Cash</option>
+                  <option value="UPI">📱 UPI</option>
+                  <option value="UPI - Bank">📱 UPI - Bank</option>
+                  <option value="Cash - Bank">💵 Cash - Bank</option>
+                </select>
+              </div>
+            )}
 
             {/* 3b. Service Price (our cost) — for services */}
             {isService && (
@@ -991,7 +1276,7 @@ export default function QuickBill() {
                     placeholder="0.00"
                     value={costPrice}
                     onChange={e => handleCostChange(e.target.value)}
-                    onKeyDown={e => e.key === 'Enter' && priceInputRef.current?.focus()}
+                    onKeyDown={e => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && priceInputRef.current?.focus()}
                   />
                 </div>
               </div>
@@ -1010,7 +1295,7 @@ export default function QuickBill() {
                   placeholder="0.00"
                   value={sellingPrice}
                   onChange={e => handlePriceChange(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleInlineSubmit(e)}
+                  onKeyDown={e => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && handleInlineSubmit(e)}
                 />
               </div>
             </div>
@@ -1029,7 +1314,7 @@ export default function QuickBill() {
                   placeholder="0.00"
                   value={discount}
                   onChange={e => handleDiscountChange(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleInlineSubmit(e)}
+                  onKeyDown={e => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && handleInlineSubmit(e)}
                 />
               </div>
             </div>
@@ -1050,24 +1335,203 @@ export default function QuickBill() {
                   placeholder="0.00"
                   value={totalAmount}
                   onChange={e => handleTotalChange(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && handleInlineSubmit(e)}
+                  onKeyDown={e => e.key === 'Enter' && !e.ctrlKey && !e.metaKey && handleInlineSubmit(e)}
                 />
               </div>
             </div>
 
-            {/* Submit button */}
+            {/* Submit button(s) */}
             <div className="qb-inline-action">
-              <button
-                type="button"
-                className="btn btn-primary qb-inline-add-btn"
-                onClick={handleInlineSubmit}
-                disabled={!selectedProduct}
-              >
-                <Plus size={15} /> Add Bill
-              </button>
+              {entryMode === 'single' ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary qb-inline-add-btn"
+                    onClick={handleInlineSubmit}
+                    disabled={!selectedProduct || saving}
+                  >
+                    <Plus size={15} /> Add Bill
+                  </button>
+                  <button
+                    type="button"
+                    className="qb-inline-stage-btn"
+                    onClick={handleStageToMulti}
+                    disabled={!selectedProduct || saving}
+                    title="Add item & keep adding more items to a single bill"
+                    aria-label="Add item to multi-item bill"
+                  >
+                    <ListPlus size={16} />
+                  </button>
+                </>
+              ) : (
+                <button
+                  ref={addItemBtnRef}
+                  type="button"
+                  className="btn btn-primary qb-inline-add-btn"
+                  onClick={handleInlineSubmit}
+                  disabled={!selectedProduct || saving}
+                >
+                  <Plus size={15} /> Add Item
+                </button>
+              )}
             </div>
 
           </div>
+
+          {/* ── Multi-Item Current Bill Draft Panel ── */}
+          {entryMode === 'multi' && (
+            <div className="qb-draft-bill animate-fade-in">
+              {draftItems.length === 0 ? (
+                <div className="qb-draft-empty">
+                  <Layers size={15} />
+                  <span>Add products or services above to build a single multi-item bill.</span>
+                </div>
+              ) : (
+                <div className="qb-draft-list">
+                  {draftItems.map((item, idx) => (
+                    <div key={item._tempId} className="qb-draft-row">
+                      <span className="qb-draft-idx">{idx + 1}.</span>
+                      <div className="qb-draft-item-info">
+                        <div className="qb-draft-item-name-wrap">
+                          <span className="qb-draft-item-name">{item.product_name}</span>
+                          {item.type === 'service' && (
+                            <span className="qb-draft-type-tag">Service</span>
+                          )}
+                        </div>
+                        {(item.discount > 0 || (item.type === 'service' && item.cost_price > 0)) && (
+                          <div className="qb-draft-item-sub">
+                            {item.type === 'service' && item.cost_price > 0 && (
+                              <span>S.Price: ₹{Number(item.cost_price).toFixed(2)}</span>
+                            )}
+                            {item.discount > 0 && (
+                              <span className="qb-draft-disc-tag">Disc: ₹{Number(item.discount).toFixed(2)}</span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+
+                      <span className="qb-draft-unit-price">₹{Number(item.price).toFixed(2)}</span>
+
+                      <div className="qb-draft-qty-stepper">
+                        <button
+                          type="button"
+                          className="qb-draft-qty-btn"
+                          onClick={() => updateDraftItemQty(item._tempId, Math.max(1, item.quantity - 1))}
+                          disabled={item.quantity <= 1}
+                          aria-label="Decrease quantity"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          className="qb-draft-qty-input"
+                          value={item.quantity}
+                          onChange={e => updateDraftItemQty(item._tempId, e.target.value)}
+                          aria-label={`Quantity for ${item.product_name}`}
+                        />
+                        <button
+                          type="button"
+                          className="qb-draft-qty-btn"
+                          onClick={() => updateDraftItemQty(item._tempId, item.quantity + 1)}
+                          aria-label="Increase quantity"
+                        >
+                          <Plus size={12} />
+                        </button>
+                      </div>
+
+                      <span className="qb-draft-line-total">₹{Number(item.line_total).toFixed(2)}</span>
+
+                      <button
+                        type="button"
+                        className="qb-draft-remove-btn"
+                        onClick={() => removeDraftItem(item._tempId)}
+                        title="Remove item"
+                        aria-label={`Remove ${item.product_name}`}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Draft Checkout Footer */}
+              <div className="qb-draft-footer">
+                <div className="qb-draft-meta-inputs">
+                  <select
+                    className="input-field qb-inline-input qb-method-select qb-draft-method-select"
+                    value={payMethod}
+                    onChange={e => setPayMethod(e.target.value)}
+                    aria-label="Bill payment method"
+                  >
+                    <option value="Cash">💵 Cash</option>
+                    <option value="UPI">📱 UPI</option>
+                    <option value="UPI - Bank">📱 UPI - Bank</option>
+                    <option value="Cash - Bank">💵 Cash - Bank</option>
+                  </select>
+
+                  <div className="qb-currency-input-wrap qb-draft-adv-wrap">
+                    <span className="qb-currency-symbol">₹</span>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      className="input-field qb-inline-input qb-currency-input qb-draft-adv-input"
+                      placeholder="Advance"
+                      value={draftAdvance}
+                      onChange={e => setDraftAdvance(e.target.value)}
+                      aria-label="Advance payment (optional)"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    className="input-field qb-inline-input qb-draft-note-input"
+                    placeholder="Customer / Note (optional)"
+                    value={draftNote}
+                    onChange={e => setDraftNote(e.target.value)}
+                    aria-label="Customer or note (optional)"
+                  />
+                </div>
+
+                <div className="qb-draft-summary-actions">
+                  <div className="qb-draft-totals">
+                    <span className="qb-draft-count-text">
+                      {draftItems.length} item{draftItems.length !== 1 ? 's' : ''} · {draftQtyCount} qty
+                      {draftDiscountTotal > 0 && ` · -₹${draftDiscountTotal.toFixed(2)} disc`}
+                    </span>
+                    <span className="qb-draft-grand-total">₹{draftTotal.toFixed(2)}</span>
+                  </div>
+
+                  {draftItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="qb-draft-clear-btn"
+                      onClick={clearDraftBill}
+                      disabled={saving}
+                      title="Clear all items in current bill"
+                    >
+                      <Trash2 size={13} /> Clear
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn btn-primary qb-draft-submit-btn"
+                    onClick={handleCreateMultiBill}
+                    disabled={draftItems.length === 0 || saving}
+                  >
+                    {saving ? (
+                      <><Loader2 size={14} className="spin" /> Creating…</>
+                    ) : (
+                      <><Check size={15} /> Create Bill{draftItems.length > 0 ? ` (₹${draftTotal.toFixed(2)})` : ''}</>
+                    )}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Today's bill list */}
@@ -1162,6 +1626,7 @@ export default function QuickBill() {
                   onToggleSelect={() => toggleSelectBill(bill.id)}
                   onDelete={id => setDeleteId(id)}
                   onEditItem={openEditItem}
+                  onRemoveItem={handleRemoveBillItem}
                   onManageAdvance={b => setAdvanceTargetBill(b)}
                 />
               ))}
@@ -1231,12 +1696,12 @@ export default function QuickBill() {
               <span className="qb-summary-no-bills">No bills yet</span>
             ) : (
               bills.slice(0, 6).map(bill => {
-                const isUpi = (bill.payment_method || '').toUpperCase() === 'UPI';
+                const payBadgeClass = getPayBadgeClass(bill.payment_method);
                 return (
                   <div key={bill.id} className="qb-summary-bill-row">
                     <div className="qb-summary-bill-num-wrap">
                       <span className="qb-summary-bill-num">#{bill.bill_number}</span>
-                      <span className={`qb-pay-badge-sm ${isUpi ? 'qb-pay-badge--upi' : 'qb-pay-badge--cash'}`}>
+                      <span className={`qb-pay-badge-sm ${payBadgeClass}`}>
                         {bill.payment_method || 'Cash'}
                       </span>
                     </div>
@@ -1397,6 +1862,7 @@ export default function QuickBill() {
         <EditItemModal
           item={editTarget.bill.items[editTarget.itemIdx]}
           bill={editTarget.bill}
+          isService={editTarget.isService}
           onSave={handleEditItemSave}
           onClose={() => setEditTarget(null)}
         />

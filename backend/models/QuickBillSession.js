@@ -11,6 +11,8 @@ const itemSchema = new mongoose.Schema({
   product_id:   { type: mongoose.Schema.Types.ObjectId, ref: 'Product', required: true },
   product_name: { type: String, required: true },
   price:        { type: Number, required: true, min: 0 },
+  cost_price:   { type: Number, default: 0, min: 0 },
+  type:         { type: String, enum: ['product', 'service'], default: 'product' },
   quantity:     { type: Number, required: true, min: 1 },
   line_total:   { type: Number, required: true, min: 0 },
   discount:     { type: Number, default: 0 },
