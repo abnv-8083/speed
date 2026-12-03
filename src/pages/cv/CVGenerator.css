@@ -472,8 +472,8 @@
   max-width: none;
   margin: 0;
   display: grid;
-  grid-template-columns: 64px minmax(0, 1fr) var(--cvgen-preview-w, 420px);
-  gap: 1.1rem;
+  grid-template-columns: 64px minmax(0, 1fr) var(--cvgen-preview-w, 400px);
+  gap: 1.25rem;
   align-items: start;
 }
 
@@ -485,13 +485,15 @@
   align-items: start;
 }
 
-/* Collapsed icon-only section rail while the preview is docked */
+/* With a docked preview, dissolve the editor wrapper so the nav rail,
+   the form panel and the live preview become direct grid children —
+   each landing in its own column (64px | fluid form | preview). */
 .cvgen-edit-wrap.with-preview .cveditor-layout {
-  display: flex;
-  align-items: flex-start;
-  gap: 1.1rem;
-  max-width: none;
-  margin: 0;
+  display: contents;
+}
+
+.cvgen-edit-wrap.with-preview .cveditor-form {
+  min-width: 0;
 }
 
 .cveditor-nav {
@@ -501,16 +503,17 @@
   flex-direction: column;
   gap: 0.3rem;
   position: sticky;
-  top: 0.5rem;
+  top: 1rem;
 }
 
 .cvgen-edit-wrap.with-preview .cveditor-nav {
   position: sticky;
-  top: 0.5rem;
+  top: 1rem;
   width: 64px;
-  padding: 0.6rem 0.4rem;
+  padding: 0.6rem 0.35rem 0.8rem;
   align-items: center;
 }
+
 
 .cveditor-nav-progress {
   display: flex;
@@ -572,7 +575,7 @@
 .cvgen-edit-wrap.with-preview .cveditor-nav-item {
   width: 100%;
   justify-content: center;
-  padding: 0.55rem 0;
+  padding: 0.6rem 0;
 }
 
 .cveditor-nav-icon { flex-shrink: 0; opacity: 0.75; }
@@ -623,12 +626,11 @@
 /* Form panel */
 .cveditor-form {
   border-radius: 14px;
-  padding: 1.75rem 1.9rem;
+  padding: 1.6rem 1.75rem;
   min-width: 0;
 }
 
 .cvgen-edit-wrap.with-preview .cveditor-form {
-  flex: 1;
   min-width: 0;
 }
 
@@ -725,7 +727,7 @@
 /* ── Live preview panel (docked, edit step) ─────────────────── */
 .cvgen-live-preview {
   position: sticky;
-  top: 0.5rem;
+  top: 1rem;
   align-self: start;
   display: flex;
   flex-direction: column;
@@ -733,7 +735,8 @@
   border-radius: 14px;
   background: var(--surface);
   overflow: hidden;
-  max-height: calc(100vh - 210px);
+  max-height: calc(100vh - 190px);
+  box-shadow: var(--shadow-md);
 }
 
 .cvgen-live-preview-head {
@@ -952,7 +955,7 @@
    RESPONSIVE
 ═══════════════════════════════════════════════════════════════ */
 @media (max-width: 1500px) {
-  .cvgen-edit-wrap.with-preview { --cvgen-preview-w: 370px; }
+  .cvgen-edit-wrap.with-preview { --cvgen-preview-w: 380px; }
   .cvgen-live-preview-body .cv-page { width: 346px; }
   .cvgen-live-preview-body .cv-page > * { transform: scale(0.436); margin-bottom: calc((1 - 0.436) * 297mm * -1); }
 }
@@ -965,6 +968,13 @@
 
 @media (max-width: 1050px) {
   .cvgen-edit-wrap.with-preview { grid-template-columns: minmax(0, 1fr); }
+  /* Preview is hidden — put the icon rail back beside the form. */
+  .cvgen-edit-wrap.with-preview .cveditor-layout {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 1.25rem;
+    align-items: start;
+  }
   .cvgen-live-preview { display: none; }
 }
 

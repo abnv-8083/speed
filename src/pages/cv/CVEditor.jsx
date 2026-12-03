@@ -143,6 +143,9 @@ export default function CVEditor({ cvData, setCvData, template, onPreview }) {
               key={id}
               className={`cveditor-nav-item ${activeSection === id ? 'active' : ''}`}
               onClick={() => setActiveSection(id)}
+              title={label}
+              aria-label={`${label}${count !== null && count > 0 ? ` (${count})` : ''}${done ? ' — completed' : ''}`}
+              aria-current={activeSection === id ? 'step' : undefined}
             >
               <Icon size={15} className="cveditor-nav-icon" />
               <span className="cveditor-nav-label">{label}</span>
@@ -152,7 +155,7 @@ export default function CVEditor({ cvData, setCvData, template, onPreview }) {
           );
         })}
 
-        <button className="btn btn-primary cveditor-preview-btn" onClick={onPreview}>
+        <button className="btn btn-primary cveditor-preview-btn" onClick={onPreview} title="Full preview" aria-label="Full preview">
           <Eye size={16} /> <span className="cveditor-preview-btn-label">Full Preview</span>
         </button>
       </aside>
