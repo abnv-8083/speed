@@ -18,6 +18,7 @@ import {
   Bell,
   Briefcase,
   Globe,
+  MessageSquare,
 } from 'lucide-react';
 import { SubNavProvider, useSubNav } from './SubNavContext';
 import { useTheme } from './ThemeContext';
@@ -101,6 +102,7 @@ function LayoutInner() {
   const navItems = [
     { path: '/admin/home',      icon: LayoutDashboard, label: 'Dashboard' },
     { path: '/admin/billing',   icon: CreditCard,      label: 'Billing Portal' },
+    { path: '/admin/whatsapp',  icon: MessageSquare,   label: 'WhatsApp Manager' },
     { path: '/admin/printing',  icon: Printer,         label: 'Printing Hub' },
     { path: '/admin/financial', icon: PieChart,        label: 'Financial Portal' },
     { path: '/admin/cv',        icon: FileText,        label: 'CV Generator' },

@@ -61,7 +61,17 @@ const channels = new Map();
 
 // ── Initialize WebSocket server ──────────────────────────────
 function initWebSocket(server) {
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({ noServer: true });
+
+  // Route ONLY `/ws` upgrades so Socket.IO on `/socket.io` can coexist cleanly
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = (request.url || '').split('?')[0];
+    if (pathname === '/ws') {
+      wss.handleUpgrade(request, socket, head, (ws) => {
+        wss.emit('connection', ws, request);
+      });
+    }
+  });
 
   wss.on('connection', (ws, req) => {
     // ── Authenticate via token query param ────────────────────
@@ -168,6 +178,7 @@ function initWebSocket(server) {
       ws.ping();
     });
   }, 30000);
+  if (heartbeat.unref) heartbeat.unref();
 
   wss.on('close', () => clearInterval(heartbeat));
 

@@ -6,6 +6,7 @@ const QuickBillSession = require('../models/QuickBillSession');
 const requireAuth = require('../middleware/auth');
 const cloudinary = require('cloudinary').v2;
 const { broadcast } = require('../websocket');
+const { normalizePhone, phoneLookupVariants } = require('../modules/whatsapp/utils/phone');
 
 router.use(requireAuth);
 
@@ -64,12 +65,24 @@ router.post('/', async (req, res, next) => {
       return res.status(400).json({ error: 'Customer phone number is mandatory' });
     }
 
+    const { digits } = normalizePhone(phone);
+    if (digits) {
+      const variants = phoneLookupVariants(phone);
+      const duplicate = await Customer.findOne({
+        $or: [{ normalized_phone: digits }, { phone: { $in: variants } }],
+      });
+      if (duplicate) {
+        return res.status(409).json({ error: `A customer with this phone number already exists (${duplicate.name})` });
+      }
+    }
+
     const customer = await Customer.create({
-      name:    name.trim(),
-      phone:   phone.trim(),
-      email:   (email || '').trim(),
-      address: (address || '').trim(),
-      dob:     (dob || '').trim(),
+      name:             name.trim(),
+      phone:            phone.trim(),
+      normalized_phone: digits || '',
+      email:            (email || '').trim(),
+      address:          (address || '').trim(),
+      dob:              (dob || '').trim(),
     });
 
     broadcast('customers', 'created', customer);
@@ -92,6 +105,8 @@ router.patch('/:id', async (req, res, next) => {
     if (phone !== undefined) {
       if (!phone.trim()) return res.status(400).json({ error: 'Customer phone cannot be empty' });
       updateData.phone = phone.trim();
+      const { digits } = normalizePhone(phone);
+      if (digits) updateData.normalized_phone = digits;
     }
     if (email !== undefined) updateData.email = email.trim();
     if (address !== undefined) updateData.address = address.trim();
@@ -129,10 +144,16 @@ router.get('/:id/invoices', async (req, res, next) => {
     const customer = await Customer.findById(req.params.id);
     if (!customer) return res.status(404).json({ error: 'Customer not found' });
 
-    // Match invoices by customer name (case-insensitive regex)
-    const nameRegex = new RegExp(`^${customer.name.trim()}$`, 'i');
+    // Match invoices by customer_id, customer_phone, or customer_name
+    const escapedName = customer.name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const nameRegex = new RegExp(`^${escapedName}$`, 'i');
+    const phoneVariants = phoneLookupVariants(customer.phone);
     const invoices = await Invoice.find({
-      customer_name: nameRegex,
+      $or: [
+        { customer_id: customer._id },
+        ...(phoneVariants.length ? [{ customer_phone: { $in: phoneVariants } }] : []),
+        { customer_name: nameRegex },
+      ],
     }).sort({ createdAt: -1 });
 
     res.json(invoices);

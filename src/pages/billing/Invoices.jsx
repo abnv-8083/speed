@@ -1,16 +1,22 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { Receipt, Search, Package, LayoutGrid, LayoutList, FileText } from 'lucide-react';
+import { Receipt, Search, Package, LayoutGrid, LayoutList, FileText, CheckCircle2, MessageSquare } from 'lucide-react';
 import { api } from '../../api';
 import { useWs } from '../../contexts/WebSocketContext';
+import { useToast } from '../../components/ToastContext';
+import AppModal from '../../components/AppModal';
 import Pagination from '../../components/Pagination';
 import PremiumLoader from '../../components/PremiumLoader';
 import InvoiceTemplate from '../../components/InvoiceTemplate';
 import './Invoices.css';
 
 const Invoices = () => {
+  const toast = useToast();
   const [invoices, setInvoices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
+  const [waTargetInvoice, setWaTargetInvoice] = useState(null);
+  const [waPhone, setWaPhone] = useState('');
+  const [waSending, setWaSending] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [viewMode, setViewMode] = useState('list'); // 'list' | 'card'
@@ -56,6 +62,50 @@ const Invoices = () => {
   const handleSearchChange = (e) => {
     setSearchTerm(e.target.value);
     setCurrentPage(1);
+  };
+
+  const openWhatsAppModal = (inv) => {
+    setWaTargetInvoice(inv);
+    setWaPhone(inv.customer_phone || '');
+  };
+
+  const handleVerifyPayment = async (inv) => {
+    try {
+      const res = await api.verifyInvoicePayment(inv.id, {
+        customer_phone: inv.customer_phone || undefined,
+      });
+      setInvoices((prev) => prev.map((i) => (i.id === inv.id ? { ...i, ...res.invoice } : i)));
+      const waNote = res.whatsapp?.sent
+        ? 'Payment verified & WhatsApp confirmation sent'
+        : `Payment verified (WhatsApp: ${res.whatsapp?.note || res.whatsapp?.status || 'skipped'})`;
+      toast.success(waNote);
+    } catch (err) {
+      toast.error('Verify failed: ' + err.message);
+    }
+  };
+
+  const handleSendWhatsApp = async (mode) => {
+    if (!waTargetInvoice) return;
+    if (!waPhone.trim()) {
+      toast.error('Enter customer WhatsApp phone number');
+      return;
+    }
+    setWaSending(true);
+    try {
+      const res = mode === 'verify'
+        ? await api.verifyInvoicePayment(waTargetInvoice.id, { customer_phone: waPhone.trim() })
+        : await api.sendInvoiceWhatsApp(waTargetInvoice.id, { phone: waPhone.trim(), mode });
+      setInvoices((prev) => prev.map((i) => (i.id === waTargetInvoice.id ? { ...i, ...res.invoice } : i)));
+      if (res.whatsapp?.sent) {
+        toast.success('WhatsApp notification sent!');
+      } else {
+        toast.warning(`Saved, but WhatsApp not sent: ${res.whatsapp?.note || res.whatsapp?.status}`);
+      }
+      setWaTargetInvoice(null);
+    } catch (err) {
+      toast.error(err.message);
+    }
+    setWaSending(false);
   };
 
   // ── Detail / Download View ───────────────────────────────────────────────
@@ -156,8 +206,29 @@ const Invoices = () => {
                       <div className="inv-col-amount">
                         <span className="inv-total">₹{Number(invoice.total_amount).toFixed(2)}</span>
                         {invoice.discount > 0 && <span className="inv-discount-badge">-₹{Number(invoice.discount).toFixed(2)} off</span>}
+                        <span style={{ fontSize: '0.68rem', color: invoice.payment_status === 'verified' ? '#10b981' : 'var(--text-muted)' }}>
+                          {invoice.payment_status === 'verified' ? '✓ Verified' : invoice.payment_status || 'paid'}
+                        </span>
                       </div>
-                      <div className="inv-col-action">
+                      <div className="inv-col-action" style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {invoice.payment_status !== 'verified' && (
+                          <button
+                            className="inv-print-btn"
+                            style={{ background: 'rgba(16,185,129,0.12)', color: '#10b981', borderColor: 'rgba(16,185,129,0.3)' }}
+                            onClick={() => handleVerifyPayment(invoice)}
+                            title="Verify payment & notify customer"
+                          >
+                            <CheckCircle2 size={14} /><span>Verify</span>
+                          </button>
+                        )}
+                        <button
+                          className="inv-print-btn"
+                          style={{ background: 'rgba(6,182,212,0.12)', color: 'var(--primary)', borderColor: 'rgba(6,182,212,0.3)' }}
+                          onClick={() => openWhatsAppModal(invoice)}
+                          title="Send WhatsApp invoice / receipt"
+                        >
+                          <MessageSquare size={14} /><span>WhatsApp</span>
+                        </button>
                         <button className="inv-print-btn" onClick={() => setSelectedInvoice(invoice)} title="Download PDF">
                           <Package size={15} /><span>Download</span>
                         </button>
@@ -226,6 +297,56 @@ const Invoices = () => {
           </>
         )}
       </div>
+
+      {waTargetInvoice && (
+        <AppModal
+          title={`WhatsApp Billing Notification — ${waTargetInvoice.invoice_number || `INV-${String(waTargetInvoice.id).slice(-6)}`}`}
+          onClose={() => setWaTargetInvoice(null)}
+          width="440px"
+          footer={
+            <>
+              <button type="button" className="btn btn-secondary" onClick={() => setWaTargetInvoice(null)}>Cancel</button>
+              <button type="button" className="btn btn-outline" onClick={() => handleSendWhatsApp('invoice')} disabled={waSending}>
+                Send Invoice
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => handleSendWhatsApp('verify')} disabled={waSending}>
+                <CheckCircle2 size={14} /> Verify &amp; Confirm Paid
+              </button>
+            </>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+              Customer: <strong style={{ color: 'var(--text)' }}>{waTargetInvoice.customer_name || 'Walk-in'}</strong> · Amount:{' '}
+              <strong style={{ color: 'var(--secondary)' }}>₹{Number(waTargetInvoice.total_amount).toFixed(2)}</strong>
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '0.35rem' }}>
+                Customer WhatsApp Phone Number *
+              </label>
+              <input
+                type="text"
+                className="input-field"
+                placeholder="e.g. +91 9876543210"
+                value={waPhone}
+                onChange={(e) => setWaPhone(e.target.value)}
+              />
+            </div>
+            {(waTargetInvoice.notification_history || []).length > 0 && (
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                <strong>Notification History:</strong>
+                <ul style={{ marginTop: '0.35rem', paddingLeft: '1.1rem' }}>
+                  {waTargetInvoice.notification_history.slice(-4).reverse().map((n, idx) => (
+                    <li key={idx}>
+                      {n.type} · {n.status} ({n.note || '—'})
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </AppModal>
+      )}
     </div>
   );
 };

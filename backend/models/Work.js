@@ -25,8 +25,12 @@ const workSchema = new mongoose.Schema({
   description:  { type: String, default: '' },
 
   // Customer link (optional — can create work without linking to customer management)
-  customer_id:  { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', default: null },
-  customer_name:{ type: String, default: '' },
+  customer_id:              { type: mongoose.Schema.Types.ObjectId, ref: 'Customer', default: null },
+  customer_name:            { type: String, default: '' },
+  service_id:               { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+  assigned_to:              { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  source:                   { type: String, enum: ['crm', 'whatsapp'], default: 'crm' },
+  whatsapp_conversation_id: { type: mongoose.Schema.Types.ObjectId, ref: 'WhatsAppConversation', default: null },
 
   // Contact details (always stored, copied from customer or entered manually)
   contact_name: { type: String, default: '' },
@@ -36,6 +40,11 @@ const workSchema = new mongoose.Schema({
   // Work schedule
   end_date:     { type: Date, required: true },
   status:       { type: String, enum: ['new', 'in_progress', 'completed', 'closed'], default: 'new' },
+  application_status: {
+    type: String,
+    enum: ['New Request', 'Processing', 'Pending Documents', 'Completed', 'Ready for Collection', 'Cancelled'],
+    default: 'New Request',
+  },
 
   // Embedded sub-documents
   issues:       [workIssueSchema],

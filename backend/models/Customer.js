@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { normalizePhone } = require('../modules/whatsapp/utils/phone');
 
 const credentialSchema = new mongoose.Schema(
   {
@@ -41,16 +42,26 @@ documentSchema.set('toJSON', {
 
 const customerSchema = new mongoose.Schema(
   {
-    name:        { type: String, required: true, trim: true },
-    phone:       { type: String, required: true, trim: true },
-    email:       { type: String, default: '', trim: true },
-    address:     { type: String, default: '', trim: true },
-    dob:         { type: String, default: '', trim: true }, // Format: YYYY-MM-DD
-    passwords:   { type: [credentialSchema], default: [] },
-    documents:   { type: [documentSchema], default: [] },
+    name:             { type: String, required: true, trim: true },
+    phone:            { type: String, required: true, trim: true },
+    normalized_phone: { type: String, default: '', index: true },
+    email:            { type: String, default: '', trim: true },
+    address:          { type: String, default: '', trim: true },
+    dob:              { type: String, default: '', trim: true }, // Format: YYYY-MM-DD
+    source:           { type: String, enum: ['crm', 'whatsapp'], default: 'crm' },
+    whatsapp_opt_out: { type: Boolean, default: false },
+    passwords:        { type: [credentialSchema], default: [] },
+    documents:        { type: [documentSchema], default: [] },
   },
   { timestamps: true }
 );
+
+customerSchema.pre('save', function () {
+  if (this.phone) {
+    const { digits } = normalizePhone(this.phone);
+    if (digits) this.normalized_phone = digits;
+  }
+});
 
 customerSchema.set('toJSON', {
   virtuals: true,

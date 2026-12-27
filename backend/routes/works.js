@@ -3,6 +3,11 @@ const router = express.Router();
 const Work = require('../models/Work');
 const Customer = require('../models/Customer');
 const { broadcast } = require('../websocket');
+const {
+  mapWorkStatusToAppStatus,
+  mapAppStatusToWorkStatus,
+} = require('../modules/whatsapp/services/templateSeedService');
+const { notifyApplicationStatusChanged } = require('../modules/whatsapp/services/statusAutomationService');
 
 // ── List Works ────────────────────────────────────────────────
 router.get('/', async (req, res) => {
@@ -77,7 +82,13 @@ router.get('/:id', async (req, res) => {
 router.post('/', async (req, res) => {
   try {
     console.log('[WORK] Create request body:', JSON.stringify(req.body, null, 2));
-    const work = new Work(req.body);
+    const body = { ...req.body };
+    if (body.application_status && !body.status) {
+      body.status = mapAppStatusToWorkStatus(body.application_status);
+    } else if (body.status && !body.application_status) {
+      body.application_status = mapWorkStatusToAppStatus(body.status);
+    }
+    const work = new Work(body);
     await work.save();
     console.log('[WORK] Created:', work.work_id, work._id);
     broadcast('works', 'created', work);
@@ -91,10 +102,38 @@ router.post('/', async (req, res) => {
 // ── Update Work ───────────────────────────────────────────────
 router.patch('/:id', async (req, res) => {
   try {
-    const work = await Work.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true });
+    const existing = await Work.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ error: 'Work not found' });
+
+    const updates = { ...req.body };
+    let newAppStatus = null;
+
+    if (updates.application_status && updates.application_status !== existing.application_status) {
+      newAppStatus = updates.application_status;
+      if (!updates.status) {
+        updates.status = mapAppStatusToWorkStatus(updates.application_status);
+      }
+    } else if (updates.status && updates.status !== existing.status && !updates.application_status) {
+      updates.application_status = mapWorkStatusToAppStatus(updates.status);
+      newAppStatus = updates.application_status;
+    }
+
+    const work = await Work.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
     if (!work) return res.status(404).json({ error: 'Work not found' });
     broadcast('works', 'updated', work);
-    res.json(work);
+
+    let whatsappResult = null;
+    if (newAppStatus) {
+      whatsappResult = await notifyApplicationStatusChanged({
+        work,
+        newAppStatus,
+        actor: req.user || null,
+      }).catch((err) => ({ sent: false, status: 'failed', note: err.message }));
+    }
+
+    const out = work.toObject ? work.toObject() : work;
+    if (whatsappResult) out.whatsapp_notification = whatsappResult;
+    res.json(out);
   } catch (err) {
     res.status(400).json({ error: err.message });
   }

@@ -5,6 +5,7 @@ const InvoiceItem      = require('../models/InvoiceItem');
 const Product          = require('../models/Product');
 const requireAuth      = require('../middleware/auth');
 const { broadcast }    = require('../websocket');
+const { notifyInvoiceGenerated } = require('../modules/whatsapp/services/billingNotificationService');
 
 const router = express.Router();
 router.use(requireAuth);
@@ -51,7 +52,7 @@ router.get('/', async (req, res) => {
  */
 router.post('/', async (req, res) => {
   try {
-    const { items, total, advance, note, payment_method } = req.body;
+    const { items, total, advance, note, payment_method, customer_id, customer_phone, payment_status } = req.body;
     if (!Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'At least one item is required' });
     }
@@ -77,11 +78,14 @@ router.post('/', async (req, res) => {
     // 2. Mirror into Invoice collection so Sales Report includes it
     try {
       const invoice = await Invoice.create({
+        customer_id:    customer_id || null,
+        customer_phone: customer_phone || '',
         customer_name:  note ? note : 'Quick Bill',
         total_amount:   total,
         discount:       items.reduce((s, i) => s + (Number(i.discount) || 0), 0),
         advance:        advAmount,
         payment_method: payMethod,
+        payment_status: payment_status || 'paid',
       });
 
       // 3. Create InvoiceItems — resolve product_id from name if needed
@@ -98,6 +102,13 @@ router.post('/', async (req, res) => {
       // Store the linked invoice id on the QuickBillSession for cleanup later
       await QuickBillSession.findByIdAndUpdate(bill._id, { linked_invoice_id: invoice._id });
       bill.linked_invoice_id = invoice._id;
+
+      // Trigger WhatsApp invoice notification if customer phone is available
+      if (customer_phone || customer_id) {
+        notifyInvoiceGenerated(invoice._id).catch((err) =>
+          console.warn('QuickBill WhatsApp invoice notification warning:', err.message)
+        );
+      }
     } catch (mirrorErr) {
       // Non-fatal — quick bill is saved, just sales report won't reflect it
       console.warn('⚠️  Failed to mirror quick bill to invoices:', mirrorErr.message);

@@ -4,6 +4,9 @@ import { ThemeProvider } from './components/ThemeContext';
 import { ToastProvider } from './components/ToastContext';
 import { ModalProvider } from './components/ModalContext';
 import { WebSocketProvider } from './contexts/WebSocketContext';
+import { WhatsAppSocketProvider } from './contexts/WhatsAppSocketContext';
+import WhatsAppLayout from './pages/whatsapp/WhatsAppLayout';
+import WhatsAppManager from './pages/whatsapp/WhatsAppManager';
 import Login from './pages/Login';
 import Home from './pages/Home';
 import Financial from './pages/Financial';
@@ -13,6 +16,7 @@ import POS from './pages/billing/POS';
 import Products from './pages/billing/Products';
 import ProductDetail from './pages/billing/ProductDetail';
 import Invoices from './pages/billing/Invoices';
+import PublicReceipt from './pages/billing/PublicReceipt';
 import SalesReport from './pages/billing/SalesReport';
 import QuickBill from './pages/billing/QuickBill';
 import QuickBillHistory from './pages/billing/QuickBillHistory';
@@ -37,10 +41,12 @@ function App() {
       <ModalProvider>
         <ToastProvider>
           <WebSocketProvider>
+          <WhatsAppSocketProvider>
           <Router>
             <Routes>
               {/* ═══════ PUBLIC WEBSITE (root) ══════════════════ */}
               <Route path="/" element={<PublicWebsite />} />
+              <Route path="/receipt/:token" element={<PublicReceipt />} />
 
               {/* ═══════ ADMIN / POS SYSTEM (/admin/*) ══════════ */}
               <Route path="/admin/login" element={<Login />} />
@@ -84,6 +90,17 @@ function App() {
                   <Route path="setup"   element={<PrintingHistory />} />
                 </Route>
                 <Route path="website" element={<WebsiteSettings />} />
+
+                {/* WhatsApp Manager Module */}
+                <Route path="whatsapp" element={<WhatsAppLayout />}>
+                  <Route index element={<Navigate to="overview" replace />} />
+                  <Route path="overview"   element={<WhatsAppManager />} />
+                  <Route path="inbox"      element={<WhatsAppManager />} />
+                  <Route path="catalogue"  element={<WhatsAppManager />} />
+                  <Route path="templates"  element={<WhatsAppManager />} />
+                  <Route path="automation" element={<WhatsAppManager />} />
+                  <Route path="settings"   element={<WhatsAppManager />} />
+                </Route>
               </Route>
 
               {/* Legacy redirects */}
@@ -92,6 +109,7 @@ function App() {
               <Route path="/billing/*" element={<Navigate to="/admin/billing" replace />} />
             </Routes>
           </Router>
+          </WhatsAppSocketProvider>
           </WebSocketProvider>
         </ToastProvider>
       </ModalProvider>

@@ -22,6 +22,15 @@ const STATUS_CONFIG = {
   closed:      { label: 'Closed',      color: '#6b7280', icon: XCircle },
 };
 
+const APPLICATION_STATUSES = [
+  'New Request',
+  'Processing',
+  'Pending Documents',
+  'Completed',
+  'Ready for Collection',
+  'Cancelled',
+];
+
 const Spinner = ({ size = 14 }) => <Loader2 size={size} className="spin" />;
 
 const WorkDetail = () => {
@@ -83,9 +92,29 @@ const WorkDetail = () => {
   // ── Status Change ─────────────────────────────────────────────
   const changeStatus = async (newStatus) => {
     try {
-      await api.updateWork(id, { status: newStatus });
-      setWork(prev => ({ ...prev, status: newStatus }));
-      toast.success(`Status updated to ${STATUS_CONFIG[newStatus]?.label}`);
+      const updated = await api.updateWork(id, { status: newStatus });
+      setWork(prev => ({ ...prev, ...updated, status: newStatus }));
+      const waNote = updated?.whatsapp_notification?.sent
+        ? ' & WhatsApp update sent'
+        : '';
+      toast.success(`Status updated to ${STATUS_CONFIG[newStatus]?.label}${waNote}`);
+    } catch (err) {
+      toast.error('Failed: ' + err.message);
+    }
+  };
+
+  const changeApplicationStatus = async (newAppStatus) => {
+    try {
+      const updated = await api.updateWork(id, { application_status: newAppStatus });
+      setWork(prev => ({ ...prev, ...updated, application_status: newAppStatus }));
+      const waInfo = updated?.whatsapp_notification;
+      if (waInfo?.sent) {
+        toast.success(`Application status set to "${newAppStatus}" & WhatsApp notified`);
+      } else if (waInfo?.status) {
+        toast.info(`Application status set to "${newAppStatus}" (WhatsApp: ${waInfo.note || waInfo.status})`);
+      } else {
+        toast.success(`Application status set to "${newAppStatus}"`);
+      }
     } catch (err) {
       toast.error('Failed: ' + err.message);
     }
@@ -340,18 +369,35 @@ const WorkDetail = () => {
       </div>
 
       {/* ── Status Bar ──────────────────────────────────────── */}
-      <div className="wd-status-bar">
-        {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-          <button
-            key={key}
-            className={`wd-status-btn ${work.status === key ? 'active' : ''}`}
-            style={{ '--status-color': cfg.color }}
-            onClick={() => changeStatus(key)}
-            disabled={work.status === key}
+      <div className="wd-status-bar" style={{ flexWrap: 'wrap', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+            <button
+              key={key}
+              className={`wd-status-btn ${work.status === key ? 'active' : ''}`}
+              style={{ '--status-color': cfg.color }}
+              onClick={() => changeStatus(key)}
+              disabled={work.status === key}
+            >
+              {React.createElement(cfg.icon, { size: 13 })} {cfg.label}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <span style={{ fontSize: '0.74rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+            WhatsApp Application Status:
+          </span>
+          <select
+            className="input-field"
+            style={{ width: 'auto', padding: '0.35rem 0.7rem', fontSize: '0.8rem' }}
+            value={work.application_status || 'New Request'}
+            onChange={(e) => changeApplicationStatus(e.target.value)}
           >
-            {React.createElement(cfg.icon, { size: 13 })} {cfg.label}
-          </button>
-        ))}
+            {APPLICATION_STATUSES.map((st) => (
+              <option key={st} value={st}>{st}</option>
+            ))}
+          </select>
+        </div>
       </div>
 
       {/* ── Tabs ────────────────────────────────────────────── */}

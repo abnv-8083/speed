@@ -26,6 +26,7 @@ const workRoutes          = require('./routes/works');
 const notificationRoutes  = require('./routes/notifications');
 const websiteRoutes       = require('./routes/website');
 const accountingRoutes    = require('./routes/accounting');
+const { whatsappRoutes, initWhatsAppModule } = require('./modules/whatsapp');
 
 const app = express();
 
@@ -34,7 +35,13 @@ app.use(cors({
   origin: process.env.FRONTEND_URL || '*',
   credentials: true,
 }));
-app.use(express.json({ limit: '50mb' }));
+app.use(express.json({
+  limit: '50mb',
+  verify: (req, _res, buf) => {
+    // Preserve raw body bytes for Meta X-Hub-Signature-256 webhook verification
+    req.rawBody = buf;
+  },
+}));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 
 // ── Routes ────────────────────────────────────────────────────
@@ -55,6 +62,7 @@ app.use('/api/works',           workRoutes);
 app.use('/api/notifications',   notificationRoutes);
 app.use('/api/website',         websiteRoutes);
 app.use('/api/accounting',      accountingRoutes);
+app.use('/api/whatsapp',        whatsappRoutes);
 
 // ── Health check ──────────────────────────────────────────────
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
@@ -76,11 +84,12 @@ if (!MONGO_URI) {
 
 mongoose
   .connect(MONGO_URI)
-  .then(() => {
+  .then(async () => {
     console.log('✅  Connected to MongoDB Atlas');
     const server = http.createServer(app);
     initWebSocket(server);
-    server.listen(PORT, () => console.log(`🚀  API + WebSocket running on port ${PORT}`));
+    await initWhatsAppModule(server);
+    server.listen(PORT, () => console.log(`🚀  API + WebSocket + Socket.IO running on port ${PORT}`));
   })
   .catch((err) => {
     console.error('❌  MongoDB connection failed:', err.message);
